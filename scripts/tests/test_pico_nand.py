@@ -104,6 +104,7 @@ class NandTest(unittest.TestCase):
         self.assertIn('79M(rootfs)', board)
         self.assertIn('luckfox_pico_nand_defconfig', board)
         self.assertIn('mis5001_CMK-OT2115-PC1_30IRC-F16.json', board)
+        self.assertIn('sc3336_CMK-OT2119-PC1_30IRC-F16.json', board)
         self.assertIn('RK_ENABLE_GDB=n', board)
 
 
