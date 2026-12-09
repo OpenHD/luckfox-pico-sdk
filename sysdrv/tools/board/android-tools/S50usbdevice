@@ -27,6 +27,8 @@ USB_STRINGS_DIR=${USB_CONFIGFS_DIR}/strings/${USB_ATTRIBUTE}
 USB_FUNCTIONS_DIR=${USB_CONFIGFS_DIR}/functions
 USB_CONFIGS_DIR=${USB_CONFIGFS_DIR}/configs/${USB_SKELETON}
 USB_CONFIG_FILE=${USB_CONFIG_FILE:-/tmp/.usb_config}
+USB_DHCP_RUN_DIR=/run/openhd
+USB_DHCP_PID_FILE=$USB_DHCP_RUN_DIR/usb-udhcpd.pid
 
 # For VBUS_ALWAYS_ON usb otg is not support ums
 # Since the block to ums is always occupated by USB due to no disconneted state
@@ -374,6 +376,25 @@ bind_functions()
 	echo ${CONFIG_STRING} > ${USB_CONFIGS_DIR}/strings/${USB_ATTRIBUTE}/configuration
 }
 
+start_usb_dhcp()
+{
+	# Only offer a local maintenance address on RNDIS. Do not supply a
+	# default route or DNS and do not answer DHCP on wired Ethernet.
+	[ -x /usr/sbin/udhcpd ] || return 0
+	mkdir -p "$USB_DHCP_RUN_DIR" || return 1
+	cat > "$USB_DHCP_RUN_DIR/usb-udhcpd.conf" <<EOF
+start 192.168.3.2
+end 192.168.3.2
+interface usb0
+pidfile $USB_DHCP_PID_FILE
+lease_file $USB_DHCP_RUN_DIR/usb-udhcpd.leases
+option subnet 255.255.255.0
+EOF
+	start-stop-daemon --start --quiet --background --make-pidfile \
+		--pidfile "$USB_DHCP_PID_FILE" --exec /usr/sbin/udhcpd -- \
+		-f "$USB_DHCP_RUN_DIR/usb-udhcpd.conf"
+}
+
 run_binary()
 {
 	if [ $MTP_EN = on ];then
@@ -381,9 +402,8 @@ run_binary()
 	fi
 	if [ $RNDIS_EN = on ];then
 
-	sleep .5
-	ifconfig usb0 192.168.3.1
-	ifconfig usb0 up
+		sleep .5
+		ifconfig usb0 192.168.3.1 netmask 255.255.255.0 up && start_usb_dhcp
 	fi
 
 }
@@ -396,6 +416,11 @@ program_kill()
 
 usb_device_stop()
 {
+	if [ -x /usr/sbin/udhcpd ] && [ -f "$USB_DHCP_PID_FILE" ]; then
+		start-stop-daemon --stop --quiet --pidfile "$USB_DHCP_PID_FILE" \
+			--exec /usr/sbin/udhcpd || true
+		rm -f "$USB_DHCP_PID_FILE"
+	fi
 	echo "none" > ${USB_CONFIGFS_DIR}/UDC
 	program_kill adbd
 	program_kill mtp-server
